@@ -15,6 +15,11 @@ const SKIP_DIRS: &[&str] = &[
     "venv", "__pycache__", ".idea", ".vscode",
 ];
 
+const SKIP_FILES: &[&str] = &[
+    "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lockb", "npm-shrinkwrap.json",
+    "composer.lock", "poetry.lock", "pdm.lock", "gemfile.lock", "cargo.lock", "go.sum",
+];
+
 const TEXT_EXTS: &[&str] = &[
     "rs", "py", "js", "jsx", "ts", "tsx", "java", "go", "c", "cc", "cpp", "h", "hpp",
     "cs", "rb", "php", "kt", "swift", "scala", "sh", "yaml", "yml", "toml", "conf",
@@ -33,24 +38,62 @@ static RULES: Lazy<Vec<Rule>> = Lazy::new(|| {
         algo,
         asset_type: t,
     };
+    let lib = AssetType::Algorithm;
     vec![
-        r(r"(?i)\brsa\b", "RSA", AssetType::Algorithm),
-        r(r"(?i)\becdsa\b", "ECDSA", AssetType::Algorithm),
-        r(r"(?i)\becdh\b|x25519|curve25519", "ECDH", AssetType::Algorithm),
-        r(r"(?i)ed25519|ed448", "ED25519", AssetType::Algorithm),
-        r(r"(?i)diffie-?hellman|dhparam", "DH", AssetType::Algorithm),
-        r(r"(?i)\bdsa\b", "DSA", AssetType::Algorithm),
-        r(r"(?i)\baes\b|aes[-_]?(?:128|192|256)", "AES", AssetType::Algorithm),
-        r(r"(?i)3des|triple-?des|des-?ede", "3DES", AssetType::Algorithm),
-        r(r"(?i)\bdes\b", "DES", AssetType::Algorithm),
-        r(r"(?i)\brc4\b|arc4", "RC4", AssetType::Algorithm),
-        r(r"(?i)\bmd5\b", "MD5", AssetType::Algorithm),
-        r(r"(?i)sha-?1\b", "SHA-1", AssetType::Algorithm),
-        r(r"(?i)sha-?256", "SHA-256", AssetType::Algorithm),
-        r(r"(?i)sha-?384|sha-?512", "SHA-512", AssetType::Algorithm),
-        r(r"(?i)ml-?kem|kyber", "ML-KEM", AssetType::Algorithm),
-        r(r"(?i)ml-?dsa|dilithium", "ML-DSA", AssetType::Algorithm),
-        r(r"(?i)slh-?dsa|sphincs", "SLH-DSA", AssetType::Algorithm),
+        // Asymmetric / public-key (Shor-broken)
+        r(r"(?i)\brsa\b|rsassa|rsa-?oaep|rsa-?pss", "RSA", lib),
+        r(r"(?i)\becdsa\b|ecdsa-sha2", "ECDSA", lib),
+        r(r"(?i)\becdh\b|x25519|x448|curve25519", "ECDH", lib),
+        r(r"(?i)ed25519|ed448|\beddsa\b", "ED25519", lib),
+        r(r"(?i)diffie-?hellman|dhparam", "DH", lib),
+        r(r"(?i)\bdsa\b|ssh-dss|\bdss\b", "DSA", lib),
+        r(r"(?i)elgamal", "ELGAMAL", lib),
+        r(r"(?i)\becies\b", "ECIES", lib),
+        r(r"(?i)\bsm2\b", "SM2", lib),
+        r(r"(?i)\bgost\b", "GOST", lib),
+        // JWS/JWT signing algorithms
+        r(r"(?i)\bRS(?:256|384|512)\b|\bPS(?:256|384|512)\b", "RSA", lib),
+        r(r"(?i)\bES(?:256|384|512)\b", "ECDSA", lib),
+        // Symmetric
+        r(r"(?i)\baes\b|aes[-_]?(?:128|192|256)", "AES", lib),
+        r(r"(?i)camellia", "CAMELLIA", lib),
+        r(r"(?i)chacha20|xchacha", "CHACHA20", lib),
+        r(r"(?i)salsa20", "SALSA20", lib),
+        r(r"(?i)3des|triple-?des|des-?ede", "3DES", lib),
+        r(r"(?i)\bdes\b", "DES", lib),
+        r(r"(?i)blowfish", "BLOWFISH", lib),
+        r(r"(?i)\bcast5\b|cast-?128|cast-?256", "CAST", lib),
+        r(r"(?i)\brc2\b|arc2", "RC2", lib),
+        r(r"(?i)\brc4\b|arc4", "RC4", lib),
+        // Hashes
+        r(r"(?i)\bmd5\b", "MD5", lib),
+        r(r"(?i)\bmd4\b", "MD4", lib),
+        r(r"(?i)\bmd2\b", "MD2", lib),
+        r(r"(?i)sha-?1\b", "SHA-1", lib),
+        r(r"(?i)sha-?256|sha-?224", "SHA-256", lib),
+        r(r"(?i)sha-?384|sha-?512", "SHA-512", lib),
+        r(r"(?i)sha-?3\b|keccak|shake128|shake256", "SHA-3", lib),
+        r(r"(?i)blake2|blake3", "BLAKE", lib),
+        r(r"(?i)ripemd", "RIPEMD", lib),
+        r(r"(?i)whirlpool", "WHIRLPOOL", lib),
+        // MAC / KDF
+        r(r"(?i)hmac|\bHS(?:256|384|512)\b", "HMAC", lib),
+        r(r"(?i)poly1305", "POLY1305", lib),
+        r(r"(?i)\bcmac\b|\bgmac\b", "CMAC", lib),
+        r(r"(?i)pbkdf2", "PBKDF2", lib),
+        r(r"(?i)bcrypt", "BCRYPT", lib),
+        r(r"(?i)scrypt", "SCRYPT", lib),
+        r(r"(?i)argon2", "ARGON2", lib),
+        r(r"(?i)\bhkdf\b", "HKDF", lib),
+        // Post-quantum
+        r(r"(?i)ml-?kem|kyber", "ML-KEM", lib),
+        r(r"(?i)ml-?dsa|dilithium", "ML-DSA", lib),
+        r(r"(?i)slh-?dsa|sphincs", "SLH-DSA", lib),
+        r(r"(?i)falcon-?(?:512|1024)", "FALCON", lib),
+        r(r"(?i)\bntru\b", "NTRU", lib),
+        r(r"(?i)frodo(?:kem)?", "FRODO", lib),
+        r(r"(?i)mceliece", "MCELIECE", lib),
+        r(r"(?i)\bxmss\b", "XMSS", lib),
     ]
 });
 
@@ -74,6 +117,14 @@ pub fn scan(path: &Path) -> std::io::Result<Vec<CryptoAsset>> {
             continue;
         }
         let p = entry.path();
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.to_ascii_lowercase())
+            .unwrap_or_default();
+        if SKIP_FILES.contains(&name.as_str()) {
+            continue;
+        }
         let ext = p
             .extension()
             .and_then(|e| e.to_str())
@@ -108,6 +159,8 @@ fn scan_text(content: &str, location: &str, out: &mut Vec<CryptoAsset>) {
         if found.is_empty() {
             continue;
         }
+        found.sort_unstable();
+        found.dedup();
         if found.contains(&"3DES") {
             found.retain(|a| *a != "DES");
         }
@@ -151,7 +204,7 @@ fn extract_params(algo: &str, line: &str) -> (Option<u32>, Option<String>) {
             .captures(line)
             .and_then(|c| c.get(1))
             .and_then(|m| m.as_str().parse().ok()),
-        "AES" => AES_BITS
+        "AES" | "CAMELLIA" | "ARIA" => AES_BITS
             .captures(line)
             .and_then(|c| c.get(1))
             .and_then(|m| m.as_str().parse().ok()),

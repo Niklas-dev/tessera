@@ -1,4 +1,3 @@
-
 use crate::cbom::model::{DataLifetime, Primitive, QuantumThreat, Severity};
 
 #[derive(Debug, Clone)]
@@ -12,11 +11,12 @@ pub struct Classification {
     pub legacy_broken: bool,
 }
 
-pub fn classify(
-    algo: &str,
-    key_size: Option<u32>,
-    data_lifetime: DataLifetime,
-) -> Classification {
+const REC_KEM: &str = "Adopt hybrid key exchange (X25519 + ML-KEM-768, FIPS 203).";
+const REC_SIG: &str = "Migrate to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).";
+const REC_PKE: &str =
+    "Migrate signatures to ML-DSA (FIPS 204) and key transport to ML-KEM (FIPS 203).";
+
+pub fn classify(algo: &str, key_size: Option<u32>, data_lifetime: DataLifetime) -> Classification {
     let a = algo.to_ascii_uppercase();
 
     let shor = |primitive: Primitive, rec: &str, legacy: bool| Classification {
@@ -32,52 +32,40 @@ pub fn classify(
     match a.as_str() {
         "RSA" => {
             let legacy = key_size.map(|k| k < 2048).unwrap_or(false);
-            let rec = "Migrate signatures to ML-DSA (FIPS 204) and key transport to ML-KEM (FIPS 203).";
-            return shor(Primitive::PublicKeyEncryption, rec, legacy);
+            return shor(Primitive::PublicKeyEncryption, REC_PKE, legacy);
         }
+        "ELGAMAL" | "ECIES" => return shor(Primitive::PublicKeyEncryption, REC_PKE, false),
         "DSA" => {
             let legacy = key_size.map(|k| k < 2048).unwrap_or(false);
-            return shor(
-                Primitive::Signature,
-                "Migrate to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).",
-                legacy,
-            );
+            return shor(Primitive::Signature, REC_SIG, legacy);
         }
-        "ECDSA" | "EDDSA" | "ED25519" | "ED448" => {
-            return shor(
-                Primitive::Signature,
-                "Migrate to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).",
-                false,
-            );
+        "ECDSA" | "EDDSA" | "ED25519" | "ED448" | "SM2" | "GOST" => {
+            return shor(Primitive::Signature, REC_SIG, false)
         }
         "ECDH" | "X25519" | "X448" | "DH" | "DIFFIE-HELLMAN" => {
             let legacy = a == "DH" && key_size.map(|k| k < 2048).unwrap_or(false);
-            return shor(
-                Primitive::KeyExchange,
-                "Adopt hybrid key exchange (X25519 + ML-KEM-768, FIPS 203).",
-                legacy,
-            );
+            return shor(Primitive::KeyExchange, REC_KEM, legacy);
         }
         _ => {}
     }
 
-    if a == "AES" {
-        let bits = key_size.unwrap_or(128);
-        if bits >= 256 {
+    if a == "AES" || a == "CAMELLIA" || a == "ARIA" {
+        let bits = key_size.unwrap_or(if a == "AES" { 128 } else { 256 });
+        if bits >= 192 {
             return safe(Primitive::SymmetricCipher, &a);
-        } else if bits >= 192 {
-            return safe(Primitive::SymmetricCipher, &a);
-        } else {
-            return Classification {
-                canonical: a.clone(),
-                primitive: Primitive::SymmetricCipher,
-                quantum_vulnerable: true,
-                quantum_threat: QuantumThreat::GroverWeakened,
-                severity: grover_severity(data_lifetime),
-                recommendation: Some("Increase symmetric strength to AES-256.".to_string()),
-                legacy_broken: false,
-            };
         }
+        return Classification {
+            canonical: a.clone(),
+            primitive: Primitive::SymmetricCipher,
+            quantum_vulnerable: true,
+            quantum_threat: QuantumThreat::GroverWeakened,
+            severity: grover_severity(data_lifetime),
+            recommendation: Some(format!("Increase symmetric strength to {a}-256.")),
+            legacy_broken: false,
+        };
+    }
+    if matches!(a.as_str(), "CHACHA20" | "SALSA20" | "XCHACHA20") {
+        return safe(Primitive::SymmetricCipher, &a);
     }
 
     let legacy_broken = |primitive: Primitive, rec: &str| Classification {
@@ -94,28 +82,55 @@ pub fn classify(
         "3DES" | "TRIPLEDES" | "DESEDE" => {
             return legacy_broken(Primitive::SymmetricCipher, "Replace 3DES with AES-256.")
         }
-        "DES" => return legacy_broken(Primitive::SymmetricCipher, "Replace DES with AES-256."),
-        "RC4" | "ARC4" => {
+        "DES" | "BLOWFISH" | "CAST" | "RC2" => {
+            return legacy_broken(Primitive::SymmetricCipher, "Replace with AES-256.")
+        }
+        "RC4" => {
             return legacy_broken(Primitive::SymmetricCipher, "Replace RC4 with AES-256-GCM.")
         }
-        "MD5" => return legacy_broken(Primitive::Hash, "Replace MD5 with SHA-384 or SHA-3."),
+        "MD5" | "MD4" | "MD2" => {
+            return legacy_broken(Primitive::Hash, "Replace with SHA-256 or SHA-3.")
+        }
         "SHA-1" | "SHA1" => {
-            return legacy_broken(Primitive::Hash, "Replace SHA-1 with SHA-384 or SHA-3.")
+            return legacy_broken(Primitive::Hash, "Replace SHA-1 with SHA-256 or SHA-3.")
         }
         _ => {}
     }
 
-    if matches!(a.as_str(), "SHA-256" | "SHA256" | "SHA-384" | "SHA384" | "SHA-512" | "SHA512" | "SHA-3" | "SHA3") {
-        return safe(Primitive::Hash, &a);
+    if a == "RIPEMD" {
+        return Classification {
+            canonical: a.clone(),
+            primitive: Primitive::Hash,
+            quantum_vulnerable: true,
+            quantum_threat: QuantumThreat::GroverWeakened,
+            severity: grover_severity(data_lifetime),
+            recommendation: Some("Replace RIPEMD with SHA-256 or SHA-3.".to_string()),
+            legacy_broken: false,
+        };
     }
 
     if matches!(
         a.as_str(),
-        "ML-KEM" | "KYBER" | "MLKEM"
+        "SHA-256" | "SHA256" | "SHA-384" | "SHA384" | "SHA-512" | "SHA512" | "SHA-3" | "SHA3"
+            | "BLAKE" | "BLAKE2" | "BLAKE3" | "WHIRLPOOL"
     ) {
+        return safe(Primitive::Hash, &a);
+    }
+
+    if matches!(a.as_str(), "HMAC" | "POLY1305" | "CMAC" | "GMAC") {
+        return safe(Primitive::Mac, &a);
+    }
+    if matches!(a.as_str(), "PBKDF2" | "BCRYPT" | "SCRYPT" | "ARGON2" | "HKDF") {
+        return safe(Primitive::Kdf, &a);
+    }
+
+    if matches!(a.as_str(), "ML-KEM" | "KYBER" | "MLKEM" | "NTRU" | "FRODO" | "HQC" | "MCELIECE" | "SABER") {
         return safe(Primitive::KeyExchange, "ML-KEM");
     }
-    if matches!(a.as_str(), "ML-DSA" | "DILITHIUM" | "MLDSA" | "SLH-DSA" | "SPHINCS+" | "SPHINCS" | "FALCON") {
+    if matches!(
+        a.as_str(),
+        "ML-DSA" | "DILITHIUM" | "MLDSA" | "SLH-DSA" | "SPHINCS+" | "SPHINCS" | "FALCON" | "XMSS"
+    ) {
         return safe(Primitive::Signature, &a);
     }
 
@@ -206,5 +221,33 @@ mod tests {
         let c = classify("ECDH", None, DataLifetime::Unknown);
         assert_eq!(c.primitive, Primitive::KeyExchange);
         assert_eq!(c.quantum_threat, QuantumThreat::ShorBroken);
+    }
+
+    #[test]
+    fn chacha20_is_safe() {
+        assert!(!classify("CHACHA20", None, DataLifetime::Long).quantum_vulnerable);
+    }
+
+    #[test]
+    fn blowfish_is_legacy() {
+        assert!(classify("BLOWFISH", None, DataLifetime::Short).legacy_broken);
+    }
+
+    #[test]
+    fn argon2_is_safe_kdf() {
+        let c = classify("ARGON2", None, DataLifetime::Long);
+        assert_eq!(c.primitive, Primitive::Kdf);
+        assert!(!c.quantum_vulnerable);
+    }
+
+    #[test]
+    fn falcon_is_safe_signature() {
+        let c = classify("FALCON", None, DataLifetime::Long);
+        assert_eq!(c.quantum_threat, QuantumThreat::QuantumSafe);
+    }
+
+    #[test]
+    fn sm2_is_shor_broken() {
+        assert_eq!(classify("SM2", None, DataLifetime::Long).quantum_threat, QuantumThreat::ShorBroken);
     }
 }

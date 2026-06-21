@@ -9,35 +9,80 @@ use crate::cbom::model::{AssetType, CryptoAsset, DataLifetime, Evidence, SourceK
 use crate::scanners::build_asset;
 
 const LIBRARY_MAP: &[(&str, &str)] = &[
+    // JavaScript / npm
     ("node-forge", "RSA"),
+    ("node-rsa", "RSA"),
     ("jsonwebtoken", "RSA"),
     ("jws", "RSA"),
+    ("jwa", "RSA"),
+    ("jose", "RSA"),
+    ("node-jose", "RSA"),
     ("jsrsasign", "RSA"),
+    ("jsencrypt", "RSA"),
+    ("openpgp", "RSA"),
+    ("sshpk", "RSA"),
     ("elliptic", "ECDSA"),
     ("eccrypto", "ECDH"),
     ("secp256k1", "ECDSA"),
-    ("tweetnacl", "ED25519"),
+    ("@noble/curves", "ECDSA"),
     ("@noble/ed25519", "ED25519"),
     ("@noble/secp256k1", "ECDSA"),
+    ("tweetnacl", "ED25519"),
+    ("libsodium-wrappers", "ED25519"),
+    ("sodium-native", "ED25519"),
+    ("md5", "MD5"),
+    ("bcryptjs", "BCRYPT"),
+    ("argon2", "ARGON2"),
+    // Python
     ("pycryptodome", "RSA"),
     ("pycrypto", "RSA"),
+    ("cryptography", "RSA"),
+    ("pyopenssl", "RSA"),
+    ("m2crypto", "RSA"),
+    ("oscrypto", "RSA"),
+    ("paramiko", "RSA"),
     ("rsa", "RSA"),
     ("ecdsa", "ECDSA"),
+    ("fastecdsa", "ECDSA"),
     ("pyjwt", "RSA"),
     ("python-jose", "RSA"),
+    ("jwcrypto", "RSA"),
+    ("authlib", "RSA"),
     ("ed25519", "ED25519"),
     ("pynacl", "ED25519"),
+    ("passlib", "PBKDF2"),
+    ("argon2-cffi", "ARGON2"),
+    ("oqs", "ML-KEM"),
+    // Rust
     ("openssl", "RSA"),
     ("ed25519-dalek", "ED25519"),
+    ("curve25519-dalek", "ECDH"),
     ("x25519-dalek", "ECDH"),
     ("p256", "ECDSA"),
     ("p384", "ECDSA"),
     ("k256", "ECDSA"),
-    ("rsa", "RSA"),
+    ("ring", "ECDSA"),
+    ("rustls", "ECDH"),
+    ("bcrypt", "BCRYPT"),
+    ("scrypt", "SCRYPT"),
+    ("pqcrypto-kyber", "ML-KEM"),
+    ("pqcrypto-dilithium", "ML-DSA"),
+    // Go (substring match on module paths)
     ("golang-jwt", "RSA"),
     ("dgrijalva/jwt-go", "RSA"),
+    ("square/go-jose", "RSA"),
+    ("lestrrat-go/jwx", "RSA"),
     ("btcec", "ECDSA"),
     ("edwards25519", "ED25519"),
+    ("cloudflare/circl", "ECDSA"),
+    ("mlkem768", "ML-KEM"),
+    // Java (Maven / Gradle)
+    ("bouncycastle", "RSA"),
+    ("bcprov", "RSA"),
+    ("bcpkix", "RSA"),
+    ("nimbus-jose-jwt", "RSA"),
+    ("jjwt", "RSA"),
+    // Post-quantum (cross-ecosystem)
     ("ml-kem", "ML-KEM"),
     ("mlkem", "ML-KEM"),
     ("kyber", "ML-KEM"),
@@ -53,6 +98,9 @@ const MANIFESTS: &[&str] = &[
     "cargo.toml",
     "go.mod",
     "gemfile",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
 ];
 
 static TOML_DEP: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?m)^\s*([A-Za-z0-9_.\-]+)\s*="#).unwrap());
@@ -83,10 +131,10 @@ pub fn scan(path: &Path) -> std::io::Result<Vec<CryptoAsset>> {
 
 fn scan_manifest(fname: &str, content: &str, location: &str, out: &mut Vec<CryptoAsset>) {
     let deps = extract_deps(fname, content);
-    let is_go = fname == "go.mod";
+    let is_substr = matches!(fname, "go.mod" | "pom.xml" | "build.gradle" | "build.gradle.kts");
 
     for (lib, algo) in LIBRARY_MAP {
-        let matched = if is_go {
+        let matched = if is_substr {
             content.to_ascii_lowercase().contains(lib)
         } else {
             deps.iter().any(|d| d.eq_ignore_ascii_case(lib))
