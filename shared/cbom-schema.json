@@ -1,0 +1,169 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tessera.dev/schemas/cbom-1.0.json",
+  "title": "Tessera CBOM",
+  "description": "Cryptographic Bill of Materials produced by the Tessera scanner and consumed by the Tessera Console. Aligned to the CycloneDX cryptographic-asset component model.",
+  "type": "object",
+  "required": ["bomFormat", "specVersion", "metadata", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "bomFormat": {
+      "type": "string",
+      "const": "Tessera-CBOM",
+      "description": "Format discriminator."
+    },
+    "specVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["generatedAt", "tool", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC3339 timestamp of when the scan completed."
+        },
+        "tool": {
+          "type": "object",
+          "required": ["name", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "version": { "type": "string" }
+          }
+        },
+        "target": {
+          "type": "string",
+          "description": "Human-readable description of what was scanned (path, host:port, etc.)."
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/cryptoAsset" }
+    },
+    "summary": {
+      "$ref": "#/definitions/summary"
+    }
+  },
+  "definitions": {
+    "cryptoAsset": {
+      "type": "object",
+      "required": ["id", "name", "assetType", "primitive", "quantumVulnerable", "severity", "source", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable identifier (deterministic hash of location + algorithm)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name, e.g. 'RSA-2048' or 'ECDSA P-256'."
+        },
+        "assetType": {
+          "type": "string",
+          "enum": ["algorithm", "certificate", "protocol", "key", "library"],
+          "description": "Kind of cryptographic asset."
+        },
+        "primitive": {
+          "type": "string",
+          "enum": [
+            "public-key-encryption",
+            "key-exchange",
+            "signature",
+            "symmetric-cipher",
+            "hash",
+            "mac",
+            "kdf",
+            "drbg",
+            "unknown"
+          ]
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "Canonical algorithm family, e.g. RSA, ECDSA, ECDH, DH, DSA, AES, SHA, ML-KEM, ML-DSA."
+        },
+        "keySize": {
+          "type": ["integer", "null"],
+          "description": "Key size in bits where known."
+        },
+        "curve": {
+          "type": ["string", "null"],
+          "description": "Named elliptic curve where applicable, e.g. P-256, secp256k1, Curve25519."
+        },
+        "quantumVulnerable": {
+          "type": "boolean",
+          "description": "True if a cryptographically-relevant quantum computer would break this asset (Shor for RSA/ECC/DH, Grover-weakened for short symmetric keys/hashes)."
+        },
+        "quantumThreat": {
+          "type": "string",
+          "enum": ["shor-broken", "grover-weakened", "quantum-safe", "unknown"],
+          "description": "Nature of the quantum exposure."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low", "info"]
+        },
+        "dataLifetime": {
+          "type": "string",
+          "enum": ["long", "medium", "short", "unknown"],
+          "description": "Heuristic sensitivity of data protected by this asset; long-lived data raises HNDL risk."
+        },
+        "recommendation": {
+          "type": ["string", "null"],
+          "description": "Suggested post-quantum migration, e.g. 'Migrate to ML-KEM-768 (FIPS 203)'."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["source-code", "certificate", "tls-endpoint"],
+          "description": "Which scanner discovered this asset."
+        },
+        "evidence": {
+          "$ref": "#/definitions/evidence"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["location"],
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "File path, host:port, or certificate subject where the asset was found."
+        },
+        "line": {
+          "type": ["integer", "null"],
+          "description": "Line number for source-code findings."
+        },
+        "snippet": {
+          "type": ["string", "null"],
+          "description": "Matched text or context."
+        },
+        "detail": {
+          "type": ["string", "null"],
+          "description": "Additional structured detail (cipher suite, cert serial, etc.)."
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "totalAssets": { "type": "integer" },
+        "quantumVulnerable": { "type": "integer" },
+        "bySeverity": {
+          "type": "object",
+          "additionalProperties": { "type": "integer" }
+        },
+        "complianceScore": {
+          "type": "number",
+          "description": "Percentage of assets that are already quantum-safe (0-100)."
+        }
+      }
+    }
+  }
+}
